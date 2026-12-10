@@ -1,12 +1,12 @@
+plugins {
+    application
+    id("org.openjfx.javafxplugin") version "0.1.0"
+}
+
 java {
     toolchain {
         languageVersion.set(JavaLanguageVersion.of(25))
     }
-}
-
-plugins {
-    application
-    id("org.openjfx.javafxplugin") version "0.1.0"
 }
 
 group = "com.kinderian"
@@ -17,10 +17,14 @@ repositories {
 }
 
 dependencies {
+    implementation("io.github.mkpaz:atlantafx-base:3.0.0")
+    implementation(platform("io.projectreactor:reactor-bom:2026.0.0"))
+    implementation("io.projectreactor:reactor-core")
+
     testImplementation(platform("org.junit:junit-bom:6.0.0"))
     testImplementation("org.junit.jupiter:junit-jupiter")
+    testImplementation("io.projectreactor:reactor-test")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    implementation("io.github.mkpaz:atlantafx-base:3.0.0")
 }
 
 javafx {
@@ -35,27 +39,32 @@ if (isDebugMode) {
     gradle.startParameter.logLevel = LogLevel.INFO
 }
 
+val nativeModules = (javafx.modules + "javafx.graphics").distinct().joinToString(",")
+val baseJvmArgs = listOf("--enable-native-access=$nativeModules")
+
 application {
     mainClass.set("com.kinderian.Main")
 
-    val nativeModules = (javafx.modules + "javafx.graphics").distinct().joinToString(",")
-    val jvmArgs = mutableListOf("--enable-native-access=$nativeModules")
-
+    val appJvmArgs = baseJvmArgs.toMutableList()
     if (isDebugMode) {
-        jvmArgs.add("-Djavafx.verbose=true")
-        jvmArgs.add("-Dprism.verbose=true")
-        jvmArgs.add("-Dapp.debug=true")
+        appJvmArgs.add("-Djavafx.verbose=true")
+        appJvmArgs.add("-Dprism.verbose=true")
+        appJvmArgs.add("-Dapp.debug=true")
     }
 
-    applicationDefaultJvmArgs = jvmArgs
+    applicationDefaultJvmArgs = appJvmArgs
 }
 
-tasks.register("debug") {
-    group = "application"
-    description = "Run the app and enable all logs."
-    dependsOn("run")
+tasks.withType<JavaCompile>().configureEach {
+    options.encoding = "UTF-8"
 }
 
 tasks.test {
     useJUnitPlatform()
+    jvmArgs(baseJvmArgs)
+}
+
+tasks.register("debug") {
+    description = "Run the app and enable all logs."
+    dependsOn("run")
 }
