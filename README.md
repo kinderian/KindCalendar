@@ -33,3 +33,11 @@ See all bootstraping logs for debugging and development.
 ```sh
 ./gladlew clean nativeDebug
 ```
+
+### Running on macOS
+
+```sh
+./build/native/nativeCompile/KindCalendarLauncher
+```
+
+> This happens because macOS's AppKit thread identification conflicts with JavaFX thread 0.

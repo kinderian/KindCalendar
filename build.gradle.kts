@@ -20,6 +20,7 @@ repositories {
 }
 
 dependencies {
+    compileOnly("org.graalvm.sdk:nativeimage:25.6.5.1") // macos only
     implementation("io.github.mkpaz:atlantafx-base:3.0.0")
     implementation(platform("io.projectreactor:reactor-bom:2026.0.0"))
     implementation("io.projectreactor:reactor-core")
@@ -35,8 +36,9 @@ javafx {
     modules = listOf("javafx.controls")
 }
 
-val currentOs = OperatingSystem.current()
-val isDebugMode = gradle.startParameter.taskNames.any {
+val currentOs: OperatingSystem = OperatingSystem.current()
+val isMac: Boolean = currentOs.isMacOsX
+val isDebugMode: Boolean = gradle.startParameter.taskNames.any {
     it.equals("debug", ignoreCase = true) || it.equals("nativeDebug", ignoreCase = true)
 }
 
@@ -45,7 +47,10 @@ if (isDebugMode) {
     gradle.startParameter.logLevel = LogLevel.INFO
 }
 
-val generateBuildInfo by tasks.registering {
+val generateBuildInfo = tasks.register("generateBuildInfo") {
+    group = "build"
+    description = "Generates build-info.properties with the debug flag."
+
     val outputDir = layout.buildDirectory.dir("generated/resources/build-info")
     outputs.dir(outputDir)
     outputs.upToDateWhen { false }
@@ -62,8 +67,8 @@ sourceSets {
     }
 }
 
-val nativeModules = (javafx.modules + "javafx.graphics").distinct().joinToString(",")
-val baseJvmArgs = listOf("--enable-native-access=$nativeModules")
+val nativeModules: String = (javafx.modules + "javafx.graphics").distinct().joinToString(",")
+val baseJvmArgs: List<String> = listOf("--enable-native-access=$nativeModules")
 
 application {
     mainClass.set("com.kinderian.Main")
@@ -78,8 +83,12 @@ application {
     applicationDefaultJvmArgs = appJvmArgs
 }
 
-val extractJavafxNatives by tasks.registering(Copy::class) {
-    val nativeDir = layout.buildDirectory.dir("native/nativeCompile")
+val nativeOutputDir = layout.buildDirectory.dir("native/nativeCompile")
+
+val extractJavafxNatives = tasks.register<Copy>("extractJavafxNatives") {
+    group = "build"
+    description = "Extracts JavaFX native libraries next to the native image."
+
     val nativeExt = when {
         currentOs.isWindows -> "dll"
         currentOs.isMacOsX -> "dylib"
@@ -97,11 +106,32 @@ val extractJavafxNatives by tasks.registering(Copy::class) {
         }
         includeEmptyDirs = false
     }
-    into(nativeDir)
+    into(nativeOutputDir)
+}
+
+/* macOS e o problema da thread 0: o AppKit exige a thread 0. O launcher Swift ocupa a thread 0 e
+ inicia o Java (libkindcalendar.dylib) em outra thread. */
+val compileSwiftLauncher = tasks.register<Exec>("compileSwiftLauncher") {
+    group = "build"
+    description = "Compiles the Swift launcher (macOS only)."
+
+    onlyIf { isMac }
+
+    val src = layout.projectDirectory.file("launcher/main.swift")
+    val out = nativeOutputDir.map { it.file("KindCalendarLauncher") }
+
+    inputs.file(src)
+    outputs.file(out)
+
+    doFirst {
+        out.get().asFile.parentFile.mkdirs()
+    }
+
+    commandLine("swiftc", src.asFile.absolutePath, "-o", out.get().asFile.absolutePath)
 }
 
 tasks.matching { it.name == "nativeCompile" }.configureEach {
-    finalizedBy(extractJavafxNatives)
+    finalizedBy(extractJavafxNatives, compileSwiftLauncher)
 }
 
 graalvmNative {
@@ -109,8 +139,14 @@ graalvmNative {
 
     binaries {
         named("main") {
-            imageName.set(if (isDebugMode) "KindCalendar-debug" else "KindCalendar")
             mainClass.set("com.kinderian.Main")
+
+            if (isMac) {
+                sharedLibrary.set(true)
+                imageName.set("libkindcalendar")
+            } else {
+                imageName.set(if (isDebugMode) "KindCalendar-debug" else "KindCalendar")
+            }
 
             val nativeArgs = mutableListOf(
                 "--enable-native-access=ALL-UNNAMED",
@@ -124,7 +160,9 @@ graalvmNative {
             }
 
             if (currentOs.isLinux) {
-                nativeArgs.add("-H:NativeLinkerOption=-Wl,-rpath,\$ORIGIN")
+                nativeArgs.add($$"-H:NativeLinkerOption=-Wl,-rpath,$ORIGIN")
+            } else if (isMac) {
+                nativeArgs.add("-H:NativeLinkerOption=-Wl,-rpath,@executable_path")
             } else if (currentOs.isWindows) {
                 if (isDebugMode) {
                     nativeArgs.add("-H:NativeLinkerOption=/SUBSYSTEM:CONSOLE")
@@ -153,11 +191,13 @@ tasks.test {
 }
 
 tasks.register("debug") {
+    group = "application"
     description = "Run the app on JVM and enable all logs."
     dependsOn("run")
 }
 
 tasks.register("nativeDebug") {
+    group = "build"
     description = "Build native executable with all debug logs enabled."
     dependsOn("nativeCompile")
 }
