@@ -1,0 +1,17 @@
+{
+  "resources": {
+    "includes": [
+      { "pattern": ".*\\.css$" },
+      { "pattern": ".*\\.bss$" },
+      { "pattern": ".*\\.frag$" },
+      { "pattern": ".*\\.vert$" },
+      { "pattern": ".*\\.obj$" },
+      { "pattern": ".*\\.ttf$" },
+      { "pattern": ".*\\.otf$" },
+      { "pattern": ".*\\.png$" },
+      { "pattern": ".*\\.jpg$" },
+      { "pattern": ".*\\.svg$" },
+      { "pattern": ".*\\.properties$" }
+    ]
+  }
+}

@@ -13,12 +13,24 @@ import javafx.stage.Stage;
 import org.jspecify.annotations.NonNull;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Hooks;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.PrintStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.Properties;
+import java.util.logging.LogManager;
 
 public class Main extends Application {
     private static final Scheduler FX_SCHEDULER = Schedulers.fromExecutor(Platform::runLater);
@@ -158,7 +170,91 @@ public class Main extends Application {
         return System.getProperty("os.name").toLowerCase().contains("linux");
     }
 
+    private static boolean loadBuildDebugFlag() {
+        if (Boolean.getBoolean("app.debug")) {
+            return true;
+        }
+        try (var in = Main.class.getResourceAsStream("/build-info.properties")) {
+            if (in != null) {
+                var props = new Properties();
+                props.load(in);
+                return Boolean.parseBoolean(props.getProperty("app.debug", "false"));
+            }
+        } catch (IOException ignored) {
+        }
+        return false;
+    }
+
+    private static void setupLoggingAndCrashHandler() {
+        boolean isDebug = loadBuildDebugFlag();
+
+        if (isDebug) {
+            System.setProperty("app.debug", "true");
+            System.setProperty("javafx.verbose", "true");
+            System.setProperty("prism.verbose", "true");
+        }
+
+        Thread.setDefaultUncaughtExceptionHandler((thread, throwable) ->
+            writeCrashLog(thread.getName(), throwable, isDebug)
+        );
+
+        Hooks.onErrorDropped(throwable ->
+            writeCrashLog("reactor-error-dropped", throwable, isDebug)
+        );
+
+        if (!isDebug) {
+            LogManager.getLogManager().reset();
+            PrintStream nullOut = new PrintStream(OutputStream.nullOutputStream());
+            System.setOut(nullOut);
+            System.setErr(nullOut);
+        }
+    }
+
+    private static void writeCrashLog(String source, Throwable throwable, boolean printToStderr) {
+        if (printToStderr) {
+            System.err.println("[CRASH - " + source + "]");
+            throwable.printStackTrace(System.err);
+        }
+
+        try {
+            String xdgData = System.getenv("XDG_DATA_HOME");
+            Path logDir = (xdgData != null && !xdgData.isBlank())
+                ? Path.of(xdgData, "kindcalendar")
+                : Path.of(System.getProperty("user.home"), ".kindcalendar");
+
+            Files.createDirectories(logDir);
+            Path logFile = logDir.resolve("crash.log");
+
+            StringWriter sw = new StringWriter();
+            throwable.printStackTrace(new PrintWriter(sw));
+
+            String entry = """
+                ========================================
+                Timestamp: %s
+                Source:    %s
+                %s
+                """.formatted(Instant.now(), source, sw);
+
+            Files.writeString(
+                logFile,
+                entry,
+                StandardOpenOption.CREATE,
+                StandardOpenOption.APPEND
+            );
+        } catch (IOException ignored) {
+        }
+    }
+
     public static void main(String[] args) {
-        launch(args);
+        setupLoggingAndCrashHandler();
+
+        ProcessHandle.current().info().command().ifPresent(cmd -> {
+            var binDir = Path.of(cmd).toAbsolutePath().getParent();
+            if (binDir != null) {
+                System.setProperty("java.library.path", binDir.toString());
+            }
+        });
+
+        Application.launch(Main.class, args);
     }
 }

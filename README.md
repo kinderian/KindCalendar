@@ -19,3 +19,17 @@ See all bootstraping logs for debugging and development.
 ```sh
 ./gradlew run debug
 ```
+
+## Build for Distribution using GraalVM Native Compiler
+
+### Compile
+
+```sh
+./gladlew clean nativeCompile
+```
+
+### Compile enabling All Logs
+
+```sh
+./gladlew clean nativeDebug
+```
