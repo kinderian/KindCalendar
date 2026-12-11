@@ -119,8 +119,15 @@ graalvmNative {
 
             if (isDebugMode) {
                 nativeArgs.add("-H:+ReportExceptionStackTraces")
+                nativeArgs.add("-H:+UnlockExperimentalVMOptions")
+                nativeArgs.add("-H:GenerateDebugInfo=1")
+                nativeArgs.add("-H:-StripDebugInfo")
+                nativeArgs.add("-H:+PreserveFramePointer")
             } else {
+                nativeArgs.add("-H:+UnlockExperimentalVMOptions")
                 nativeArgs.add("-H:-ReportExceptionStackTraces")
+                nativeArgs.add("-H:GenerateDebugInfo=0")
+                nativeArgs.add("-H:+StripDebugInfo")
             }
 
             if (currentOs.isLinux) {
